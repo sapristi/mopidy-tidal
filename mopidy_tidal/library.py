@@ -279,7 +279,7 @@ class TidalLibraryProvider(backend.LibraryProvider):
             )
         elif uri == "tidal:home":
             return ref_models_mappers.create_category_directories(
-                uri, session.home(use_legacy_endpoint=True)
+                uri, session.home()
             )
         elif uri == "tidal:for_you":
             return ref_models_mappers.create_category_directories(
@@ -304,7 +304,12 @@ class TidalLibraryProvider(backend.LibraryProvider):
         # These have 3-part uris
         with suppress(ValueError):
             _, page_id, type, category_id = uri.split(":")
-            category = session.page.get(f"pages/{page_id}").categories[int(category_id)]
+            if page_id == "home":
+                # Home comes from the v2 feed, not from pages/home
+                page = session.home()
+            else:
+                page = session.page.get(f"pages/{page_id}")
+            category = page.categories[int(category_id)]
             return ref_models_mappers.create_mixed_directory(category.items)
 
         # details with 2-part uris

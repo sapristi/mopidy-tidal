@@ -4,7 +4,7 @@ import logging
 
 from mopidy.models import Ref
 from tidalapi import Album, Artist, Mix, Playlist, Track
-from tidalapi.mix import MixType
+from tidalapi.mix import MixType, MixV2
 
 from mopidy_tidal.helpers import is_available, track_uri
 
@@ -93,7 +93,7 @@ def create_mixed_directory(tidal_mixed):
 
 
 def create_mixed_entry(tidal_mixed):
-    if isinstance(tidal_mixed, Mix):
+    if isinstance(tidal_mixed, (Mix, MixV2)):
         return Ref.playlist(
             uri="tidal:mix:" + tidal_mixed.id,
             name=f"{tidal_mixed.title} ({tidal_mixed.sub_title})",
