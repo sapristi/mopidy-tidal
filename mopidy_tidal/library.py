@@ -278,9 +278,7 @@ class TidalLibraryProvider(backend.LibraryProvider):
                 session.user.favorites.tracks_paginated()
             )
         elif uri == "tidal:home":
-            return ref_models_mappers.create_category_directories(
-                uri, session.home()
-            )
+            return ref_models_mappers.create_category_directories(uri, session.home())
         elif uri == "tidal:for_you":
             return ref_models_mappers.create_category_directories(
                 uri, session.for_you()
@@ -306,11 +304,12 @@ class TidalLibraryProvider(backend.LibraryProvider):
             _, page_id, type, category_id = uri.split(":")
             if page_id == "home":
                 # Home comes from the v2 feed, not from pages/home
-                page = session.home()
+                category = session.home().categories[int(category_id)]
+                items = self._get_home_category_items(session, category)
             else:
                 page = session.page.get(f"pages/{page_id}")
-            category = page.categories[int(category_id)]
-            return ref_models_mappers.create_mixed_directory(category.items)
+                items = page.categories[int(category_id)].items
+            return ref_models_mappers.create_mixed_directory(items)
 
         # details with 2-part uris
         try:
@@ -498,6 +497,36 @@ class TidalLibraryProvider(backend.LibraryProvider):
             mood = filtered_moods[0].get()
             return [p for p in mood]
         return []
+
+    @staticmethod
+    def _get_home_category_items(session, category):
+        """All items of a v2 Home category.
+
+        The feed only holds the first items of each category, the full list
+        comes from its view-all endpoint (tidalapi's PageCategoryV2.view_all
+        relies on a Session.view_all that does not exist).
+        """
+        more = getattr(category, "_more", None)
+        get_item = getattr(category, "get_item", None)
+        if more is None or get_item is None:
+            return category.items
+        try:
+            json_obj = session.request.request(
+                "GET",
+                more.api_path,
+                base_url=session.config.api_v2_location,
+                params={
+                    "deviceType": "BROWSER",
+                    "locale": session.locale,
+                    "platform": "WEB",
+                    # tidalapi's default (1000) is refused with a 400
+                    "limit": 50,
+                },
+            ).json()
+        except Exception as e:
+            logger.warning("Failed to get %s: %s", more.api_path, e)
+            return category.items
+        return [get_item(item) for item in json_obj.get("items", []) if item]
 
     @staticmethod
     def _get_mix_tracks(session, mix_id):
