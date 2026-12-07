@@ -11,6 +11,7 @@ from mopidy import backend
 from mopidy.models import Playlist as MopidyPlaylist
 from mopidy.models import Ref
 from requests import HTTPError
+from tidalapi.exceptions import ObjectNotFound
 from tidalapi.playlist import Playlist as TidalPlaylist
 
 from mopidy_tidal import full_models_mappers
@@ -163,8 +164,38 @@ class TidalPlaylistsProvider(backend.PlaylistsProvider):
             # Playlists cached before unavailable tracks were tracked
             or uri not in self._unavailable_tracks
         ):
-            self.refresh(uri, include_items=True)
+            if self._in_collection(uri):
+                self.refresh(uri, include_items=True)
+            else:
+                self._fetch_playlist(uri)
         return self._playlists.get(uri)
+
+    def _in_collection(self, uri) -> bool:
+        return any(
+            f"tidal:playlist:{pl.id}" == uri for pl in self._current_tidal_playlists
+        )
+
+    def _fetch_playlist(self, uri):
+        """Fetch a playlist that is not in the user's collection (eg. a
+        recommended one), which refresh does not know about.
+
+        It is cached with the other playlists, but not listed by as_list.
+        """
+        try:
+            tidal_playlist = self.backend.session.playlist(uri.split(":")[-1])
+        except ObjectNotFound:
+            logger.debug("No such playlist: %s", uri)
+            return
+        if not tidal_playlist:
+            return
+        pl_tracks = list(self._retrieve_api_tracks(tidal_playlist))
+        tracks = full_models_mappers.create_mopidy_tracks(pl_tracks)
+        self._unavailable_tracks[uri] = frozenset(
+            track.uri
+            for tidal_track, track in zip(pl_tracks, tracks)
+            if not is_available(tidal_track)
+        )
+        self._playlists.update({uri: create_mopidy_playlist(tidal_playlist, tracks)})
 
     def create(self, name):
         tidal_playlist = self.backend.session.user.create_playlist(name, "")

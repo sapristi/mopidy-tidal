@@ -1,9 +1,11 @@
 from copy import deepcopy
 from time import sleep
+from unittest.mock import Mock
 
 import pytest
 from mopidy.models import Track
 from requests import HTTPError
+from tidalapi.exceptions import ObjectNotFound
 
 from mopidy_tidal.playlists import (
     MopidyPlaylist,
@@ -12,6 +14,7 @@ from mopidy_tidal.playlists import (
     TidalPlaylist,
     TidalPlaylistsProvider,
 )
+from tests.conftest import make_playlist
 
 
 @pytest.fixture
@@ -196,6 +199,7 @@ def test_lookup_unmodified_cached(tpp, mocker):
     backend.session.playlist.return_value = remote_playlist
     playlist = mocker.MagicMock(last_modified=9)
     tpp._playlists["tidal:playlist:0:1:2"] = playlist
+    tpp._unavailable_tracks["tidal:playlist:0:1:2"] = frozenset()
     assert tpp.lookup("tidal:playlist:0:1:2") is playlist
 
 
@@ -398,11 +402,54 @@ def test_lookup_modified_cached(tpp, mocker):
     backend.session.playlist.return_value = remote_playlist
     playlist = mocker.MagicMock(last_modified=9)
     tpp._playlists["tidal:playlist:0:1:2"] = playlist
+    tpp._current_tidal_playlists = [mocker.Mock(id="0:1:2")]
+    refresh = mocker.patch.object(tpp, "refresh")
+    # in the collection: refreshed with the collection
     assert tpp.lookup("tidal:playlist:0:1:2") is playlist
+    refresh.assert_called_once_with("tidal:playlist:0:1:2", include_items=True)
+
+
+def test_lookup_modified_cached_not_in_collection(tpp, tidal_tracks):
+    tpp, backend = tpp
+    remote_playlist = make_playlist(101, [])
+    remote_playlist.tracks_paginated = Mock(return_value=tidal_tracks[:2])
+    backend.session.playlist.return_value = remote_playlist
+    tpp._playlists["tidal:playlist:101"] = MopidyPlaylist(
+        uri="tidal:playlist:101", last_modified=9
+    )
+    playlist = tpp.lookup("tidal:playlist:101")
+    assert playlist.last_modified == 10
+    assert len(playlist.tracks) == 2
+
+
+def test_lookup_not_in_collection(tpp, tidal_tracks):
+    tpp, backend = tpp
+    remote_playlist = make_playlist(101, [])
+    remote_playlist.tracks_paginated = Mock(return_value=tidal_tracks[:2])
+    backend.session.playlist.return_value = remote_playlist
+    playlist = tpp.lookup("tidal:playlist:101")
+    backend.session.playlist.assert_called_once_with("101")
+    assert playlist.uri == "tidal:playlist:101"
+    assert playlist.name == "Playlist-101"
+    assert [t.uri for t in playlist.tracks] == [
+        f"tidal:track:{t.artist.id}:{t.album.id}:{t.id}" for t in tidal_tracks[:2]
+    ]
+    # not listed with the user's playlists
+    assert "tidal:playlist:101" not in tpp._playlists_metadata
+
+
+def test_get_items_not_in_collection(tpp, tidal_tracks):
+    tpp, backend = tpp
+    remote_playlist = make_playlist(101, [])
+    remote_playlist.tracks_paginated = Mock(return_value=tidal_tracks[:2])
+    backend.session.playlist.return_value = remote_playlist
+    items = tpp.get_items("tidal:playlist:101")
+    assert [i.name for i in items] == [t.name for t in tidal_tracks[:2]]
 
 
 def test_get_items_none(tpp):
     tpp, backend = tpp
+    backend.session.playlist.side_effect = ObjectNotFound
     assert not tpp.get_items("tidal:playlist:0-1-2")
 
 
@@ -432,6 +479,7 @@ def test_get_items_playlists(tpp, mocker):
 
     playlist = mocker.MagicMock(last_modified=9, tracks=tracks)
     tpp._playlists["tidal:playlist:0-1-2"] = playlist
+    tpp._unavailable_tracks["tidal:playlist:0-1-2"] = frozenset()
     assert tpp.get_items("tidal:playlist:0-1-2") == [
         Ref(name="Track-0", type="track", uri="tidal:track:0:0:0"),
         Ref(name="Track-1", type="track", uri="tidal:track:1:1:1"),
@@ -448,6 +496,8 @@ def test_get_items_playlists_no_updated(tpp, mocker):
 
     playlist = mocker.MagicMock(last_modified=9, tracks=tracks)
     tpp._playlists["tidal:playlist:0-1-2"] = playlist
+    tpp._current_tidal_playlists = [mocker.Mock(id="0-1-2")]
+    mocker.patch.object(tpp, "refresh")
     assert tpp.get_items("tidal:playlist:0-1-2") == [
         Ref(name="Track-0", type="track", uri="tidal:track:0:0:0"),
         Ref(name="Track-1", type="track", uri="tidal:track:1:1:1"),
