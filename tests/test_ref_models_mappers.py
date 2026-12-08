@@ -1,5 +1,7 @@
 from unittest.mock import Mock
 
+from mopidy.models import Ref
+
 from mopidy_tidal import ref_models_mappers as rmm
 
 
@@ -63,3 +65,36 @@ def test_mixed_album_entry_without_artist(make_tidal_album):
     album.artist = None
 
     assert rmm.create_mixed_entry(album).name == "Alby"
+
+
+def test_category_directories_use_module_id_when_present():
+    from types import SimpleNamespace
+
+    page = SimpleNamespace(
+        categories=[
+            SimpleNamespace(title="Recently played", module_id="CONTINUE_LISTEN_TO"),
+            SimpleNamespace(title="Your listening history", module_id="HISTORY_MIXES"),
+        ]
+    )
+
+    assert rmm.create_category_directories("tidal:home", page) == [
+        Ref.directory(
+            uri="tidal:home:category:CONTINUE_LISTEN_TO", name="Recently played"
+        ),
+        Ref.directory(
+            uri="tidal:home:category:HISTORY_MIXES", name="Your listening history"
+        ),
+    ]
+
+
+def test_category_directories_use_position_without_module_id():
+    from types import SimpleNamespace
+
+    page = SimpleNamespace(
+        categories=[SimpleNamespace(title="A"), SimpleNamespace(title="B")]
+    )
+
+    assert rmm.create_category_directories("tidal:for_you", page) == [
+        Ref.directory(uri="tidal:for_you:category:0", name="A"),
+        Ref.directory(uri="tidal:for_you:category:1", name="B"),
+    ]

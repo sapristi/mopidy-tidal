@@ -304,7 +304,10 @@ class TidalLibraryProvider(backend.LibraryProvider):
             _, page_id, type, category_id = uri.split(":")
             if page_id == "home":
                 # Home comes from the v2 feed, not from pages/home
-                category = session.home().categories[int(category_id)]
+                category = self._find_home_category(session, category_id)
+                if category is None:
+                    logger.warning("Home category %s not found", category_id)
+                    return []
                 items = self._get_home_category_items(session, category)
             else:
                 page = session.page.get(f"pages/{page_id}")
@@ -497,6 +500,22 @@ class TidalLibraryProvider(backend.LibraryProvider):
             mood = filtered_moods[0].get()
             return [p for p in mood]
         return []
+
+    @staticmethod
+    def _find_home_category(session, category_id):
+        """The v2 Home category with this module id.
+
+        Home categories are identified by module id (eg. HISTORY_MIXES), not
+        by position: the feed order changes. A numeric id is still accepted as
+        a position, for uris created before.
+        """
+        categories = session.home().categories
+        for category in categories:
+            if getattr(category, "module_id", None) == category_id:
+                return category
+        if category_id.isdigit() and int(category_id) < len(categories):
+            return categories[int(category_id)]
+        return None
 
     @staticmethod
     def _get_home_category_items(session, category):

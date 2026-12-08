@@ -74,15 +74,18 @@ def create_category_directories(uri, tidal_page):
                 [create_mixed_entry(item) for idx, item in enumerate(category.items)]
             )
         else:
-            res.append(create_category_directory(uri, idx, category.title))
+            # v2 categories (Home) carry a module id, stable even when the feed
+            # is reordered; legacy pages only have their position
+            key = getattr(category, "module_id", None) or idx
+            res.append(create_category_directory(uri, key, category.title))
 
     # Remove None/Unsupported entries
     res_filtered = [i for i in res if i is not None]
     return res_filtered
 
 
-def create_category_directory(uri, idx, name):
-    return Ref.directory(uri="{}:category:{}".format(uri, idx), name=name)
+def create_category_directory(uri, key, name):
+    return Ref.directory(uri="{}:category:{}".format(uri, key), name=name)
 
 
 def create_mixed_directory(tidal_mixed):

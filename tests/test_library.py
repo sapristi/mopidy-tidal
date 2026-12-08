@@ -754,3 +754,45 @@ class TestRateLimitErrors:
 
         assert library_provider.lookup("tidal:track:3") == []
         assert "while TIDAL limits requests" in caplog.text
+
+
+def _home_category(module_id, items):
+    from types import SimpleNamespace
+
+    # no _more: items are taken from the feed
+    return SimpleNamespace(module_id=module_id, title=module_id, items=items)
+
+
+def test_browse_home_category_by_module_id(library_provider, backend, mocker):
+    track = mocker.Mock(spec=["id", "name"])
+    history = _home_category("HISTORY_MIXES", [track])
+    other = _home_category("DAILY_MIXES", [])
+    # the feed order changed since the category uri was listed
+    backend.session.home.return_value = mocker.Mock(categories=[other, history])
+    create_mixed_directory = mocker.patch(
+        "mopidy_tidal.library.ref_models_mappers.create_mixed_directory",
+        return_value=["ref"],
+    )
+
+    assert library_provider.browse("tidal:home:category:HISTORY_MIXES") == ["ref"]
+    create_mixed_directory.assert_called_once_with([track])
+
+
+def test_browse_home_category_by_legacy_index(library_provider, backend, mocker):
+    track = mocker.Mock()
+    categories = [_home_category("DAILY_MIXES", []), _home_category("X", [track])]
+    backend.session.home.return_value = mocker.Mock(categories=categories)
+    create_mixed_directory = mocker.patch(
+        "mopidy_tidal.library.ref_models_mappers.create_mixed_directory",
+        return_value=["ref"],
+    )
+
+    assert library_provider.browse("tidal:home:category:1") == ["ref"]
+    create_mixed_directory.assert_called_once_with([track])
+
+
+def test_browse_missing_home_category(library_provider, backend, mocker):
+    categories = [_home_category("DAILY_MIXES", [])]
+    backend.session.home.return_value = mocker.Mock(categories=categories)
+
+    assert library_provider.browse("tidal:home:category:HISTORY_MIXES") == []
